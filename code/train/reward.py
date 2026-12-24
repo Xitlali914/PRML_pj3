@@ -44,12 +44,14 @@ def episode_reward(
     steps: int,
     invalid_count: int,
     unparsed_count: int,
+    progress_weight: float = 0.5,
+    invalid_weight: float = 0.05,
 ) -> RewardParts:
     return RewardParts(
         success=1.0 if success else 0.0,
-        progress=0.5 * max(float(score), 0.0),
+        progress=progress_weight * max(float(score), 0.0),
         failure=-0.5 if failure else 0.0,
-        invalid=-0.05 * invalid_count,
+        invalid=-invalid_weight * invalid_count,
         steps=-0.01 * steps,
         unparsed=-0.05 * unparsed_count,
     )

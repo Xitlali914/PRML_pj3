@@ -47,6 +47,8 @@ class RolloutEngine:
         max_actions: int = MAX_ENV_ACTIONS,
         max_new_tokens: int = 48,
         temperature: float = 1.0,
+        progress_weight: float = 0.5,
+        invalid_weight: float = 0.05,
     ):
         self.model = model
         self.tokenizer = tokenizer
@@ -55,6 +57,8 @@ class RolloutEngine:
         self.max_actions = validate_action_limit(max_actions)
         self.max_new_tokens = max_new_tokens
         self.temperature = temperature
+        self.progress_weight = progress_weight
+        self.invalid_weight = invalid_weight
         self.tokenizer.padding_side = "left"
         self.envs = [TWXEnv() for _ in range(group_size)]
 
@@ -206,6 +210,8 @@ class RolloutEngine:
                 steps=len(item["turns"]),
                 invalid_count=item["invalid"],
                 unparsed_count=item["unparsed"],
+                progress_weight=self.progress_weight,
+                invalid_weight=self.invalid_weight,
             )
             trajectories.append(
                 Trajectory(

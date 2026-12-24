@@ -134,25 +134,27 @@ def render_prompt(
     valid_actions: Sequence[str],
     history: Sequence[tuple[str, str]],
     tokenizer: Any,
-    initial_observation: str,
     max_prompt_tokens: int = MAX_PROMPT_TOKENS,
     max_history: int = MAX_HISTORY,
     max_history_obs_tokens: int = MAX_HISTORY_OBS_TOKENS,
+    initial_observation: str | None = None,
 ) -> str:
     """Render one chat prompt.
 
     History is capped at ``max_history`` steps, each history observation is
     collapsed and truncated, and the final prompt is kept under
     ``max_prompt_tokens`` by dropping old history and then shortening the
-    current observation. Previously seen room descriptions accompany map
-    observations using only text already shown in the current episode.
+    current observation. When ``initial_observation`` is supplied, previously
+    seen public room descriptions accompany map observations using only text
+    already shown in the current episode; omitting it retains legacy rendering.
     """
     if tokenizer is None:
         raise ValueError("the Qwen3-4B renderer requires a tokenizer")
 
-    observation, history = contextual_observations(
-        initial_observation, observation, history
-    )
+    if initial_observation is not None:
+        observation, history = contextual_observations(
+            initial_observation, observation, history
+        )
 
     hist = [
         (action, _one_line(_truncate_to_tokens(obs, tokenizer, max_history_obs_tokens)))
@@ -169,6 +171,9 @@ def render_prompt(
     while hist and _count_tokens(text, tokenizer) > max_prompt_tokens:
         hist.pop(0)
         text = render(observation)
+    if _count_tokens(text, tokenizer) <= max_prompt_tokens:
+        return text
+
     ids = tokenizer.encode(observation, add_special_tokens=False)
     lo, hi = 0, len(ids)
     while lo < hi:

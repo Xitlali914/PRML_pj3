@@ -36,9 +36,17 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"maximum environment actions per instance, at most {MAX_ENV_ACTIONS}",
     )
     parser.add_argument(
+        "--observation-context",
+        choices=("contextual", "legacy"),
+        default="contextual",
+        help="retain public room text when reading maps",
+    )
+    parser.add_argument(
         "--limit", type=nonnegative_int, default=0,
         help="evaluate at most this many instances, or all instances when zero",
     )
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--seed", type=int, default=1234)
+    parser.add_argument("--no-retry", action="store_true")
+    parser.add_argument("--no-history", action="store_true")
     return parser

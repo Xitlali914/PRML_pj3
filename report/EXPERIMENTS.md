@@ -1,5 +1,9 @@
 # 实验报告（封存版本 v1.0）
 
+> 封存后的导航输入、恢复训练与小规模探索见
+> [`EXPERIMENTS_EXTENSIONS.md`](EXPERIMENTS_EXTENSIONS.md)，消融实验与环境反馈 DPO 对照试点分别见
+> [`ABLATIONS.md`](ABLATIONS.md) 与 [`DPO_PILOT.md`](DPO_PILOT.md)，原封存记录保留。
+
 > 本报告记录封存版本 `v1.0` 的服务器环境、零样本、SFT 与 GRPO 结果。
 > 消融实验与最终官方测试集评测暂未执行，对应章节留白。
 

@@ -147,6 +147,7 @@ def merge_adapter(
 ) -> None:
     """Merge on CPU so the GPU stays free for the next stage."""
     from peft import PeftModel
+    from transformers import AutoModelForCausalLM
 
     base = AutoModelForCausalLM.from_pretrained(
         str(base_dir), torch_dtype=torch.bfloat16, local_files_only=True

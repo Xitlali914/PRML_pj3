@@ -68,9 +68,11 @@ class ObservationContextTests(unittest.TestCase):
         tokenizer = TextTokenizer()
         state = ("Sort the items.", "You take the wood.", ["wood"],
                  ["put wood in box"], [("take wood", "You take the wood.")])
+        old = prompt.render_prompt(*state, tokenizer=tokenizer)
         rendered = prompt.render_prompt(
             *state, tokenizer=tokenizer, initial_observation="You are in the garden."
         )
+        self.assertEqual(old, rendered)
         self.assertIn("Current observation:\nYou take the wood.", rendered)
         self.assertIn("History:\n[1] take wood -> You take the wood.", rendered)
 

@@ -174,6 +174,7 @@ python run.py --model-dir model/grpo/merged \
 另有一轮独立训练种子确认候选。服务器上新 d3 清单为 72/72 主测题，均匀续训为 70/72，加权续训为 71/72，完整证据见 [`report/SEED1204_CONFIRMATION.json`](report/SEED1204_CONFIRMATION.json)。该候选尚未替换正式模型。
 
 详细表格、复现命令与数据位置见 [`report/EXPERIMENTS.md`](report/EXPERIMENTS.md)。
+消融实验、导航输入拓展与环境反馈 DPO 对照试点报告分别见 [`report/ABLATIONS.md`](report/ABLATIONS.md)、[`report/EXPERIMENTS_EXTENSIONS.md`](report/EXPERIMENTS_EXTENSIONS.md) 与 [`report/DPO_PILOT.md`](report/DPO_PILOT.md)。
 
 ## 监控训练
 

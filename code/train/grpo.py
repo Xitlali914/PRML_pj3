@@ -25,6 +25,8 @@ from code.data.io_utils import read_json, read_jsonl, write_json  # noqa: E402
 from code.env.protocol import MAX_ENV_ACTIONS  # noqa: E402
 from code.paths import BASE_MODEL_DIR, GRPO_DIR, INSTANCES, RESULTS  # noqa: E402
 from code.train.model import (  # noqa: E402
+    attach_lora,
+    load_base_model,
     load_tokenizer,
     load_trainable_adapter,
     merge_adapter,
@@ -62,7 +64,11 @@ def choose_instances(
     update: int,
     rng: random.Random,
     count: int = 8,
+    curriculum: bool = True,
 ) -> list[dict]:
+    if not curriculum:
+        pool = [row for key in BUCKETS for row in buckets[key]]
+        return rng.sample(pool, count)
     if update <= 80:
         pool = [row for key in EASY_BUCKETS for row in buckets[key]]
         return rng.sample(pool, count)
@@ -154,6 +160,9 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-model", type=Path, default=BASE_MODEL_DIR)
     parser.add_argument("--sft-adapter", type=Path, default=None)
+    parser.add_argument(
+        "--from-base", action="store_true", help="Initialize fresh LoRA without SFT"
+    )
     parser.add_argument("--resume-dir", type=Path, default=None,
                         help="checkpoint directory (contains adapter/ and state.pt)")
     parser.add_argument("--instances-dir", type=Path, default=INSTANCES)
@@ -173,13 +182,21 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--seed", type=int, default=1234)
     parser.add_argument("--eval-every", type=int, default=25)
+    parser.add_argument("--progress-weight", type=float, default=0.5)
+    parser.add_argument("--invalid-weight", type=float, default=0.05)
+    parser.add_argument("--no-curriculum", action="store_true")
+    parser.add_argument("--results-dir", type=Path, default=RESULTS)
     args = parser.parse_args(argv)
-    if args.resume_dir is None and args.sft_adapter is None:
+    if args.progress_weight < 0 or args.invalid_weight < 0:
+        parser.error("reward weights must be nonnegative")
+    if args.from_base and (args.sft_adapter is not None or args.resume_dir is not None):
+        parser.error("--from-base cannot be combined with an adapter or resume")
+    if args.resume_dir is None and args.sft_adapter is None and not args.from_base:
         parser.error("--sft-adapter is required unless --resume-dir is used")
 
     set_seed(args.seed)
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    RESULTS.mkdir(parents=True, exist_ok=True)
+    args.results_dir.mkdir(parents=True, exist_ok=True)
     buckets = load_buckets(args.instances_dir)
     tokenizer = load_tokenizer(args.base_model)
 
@@ -194,6 +211,10 @@ def main(argv: list[str] | None = None) -> None:
                 f"resume checkpoint incomplete: {resume_adapter} / {resume_state_path}"
             )
         model = load_trainable_adapter(args.base_model, resume_adapter, args.device)
+    elif args.from_base:
+        model = attach_lora(
+            load_base_model(args.base_model, args.device, for_training=True)
+        )
     else:
         model = load_trainable_adapter(args.base_model, args.sft_adapter, args.device)
     trainable = [parameter for parameter in model.parameters() if parameter.requires_grad]
@@ -205,6 +226,8 @@ def main(argv: list[str] | None = None) -> None:
         group_size=args.group_size,
         max_actions=args.max_actions,
         max_new_tokens=args.max_new_tokens,
+        progress_weight=args.progress_weight,
+        invalid_weight=args.invalid_weight,
     )
 
     updates = args.updates
@@ -219,7 +242,9 @@ def main(argv: list[str] | None = None) -> None:
     config = {
         "base_model": str(args.base_model),
         "sft_adapter": str(args.sft_adapter) if args.sft_adapter else None,
+        "resume_dir": str(args.resume_dir) if args.resume_dir else None,
         "updates": updates,
+        "from_base": args.from_base,
         "group_size": args.group_size,
         "prompts_per_update": args.prompts_per_update,
         "micro_batch": args.micro_batch,
@@ -233,6 +258,10 @@ def main(argv: list[str] | None = None) -> None:
         "observation_context": "contextual",
         "seed": args.seed,
         "buckets": [list(key) for key in BUCKETS],
+        "progress_weight": args.progress_weight,
+        "invalid_weight": args.invalid_weight,
+        "curriculum": not args.no_curriculum,
+        "results_dir": str(args.results_dir),
     }
     config_path = args.output_dir / "config.json"
     if resume_state_path is None:
@@ -242,16 +271,26 @@ def main(argv: list[str] | None = None) -> None:
             raise FileNotFoundError(f"resume run config is missing: {config_path}")
         with config_path.open(encoding="utf-8") as handle:
             saved_config = json.load(handle)
+        resume_defaults = {
+            "from_base": False,
+            "progress_weight": 0.5,
+            "invalid_weight": 0.05,
+            "curriculum": True,
+        }
         resume_config_keys = (
-            "base_model", "updates", "group_size", "prompts_per_update",
+            "base_model", "updates", "from_base", "group_size", "prompts_per_update",
             "micro_batch", "grad_accum", "lr", "clip", "kl", "max_actions",
             "max_new_tokens", "eval_every", "seed", "buckets",
-            "observation_context",
+            "observation_context", "progress_weight", "invalid_weight",
+            "curriculum",
         )
         changed = {
-            key: (saved_config.get(key), config.get(key))
+            key: (
+                saved_config.get(key, resume_defaults.get(key)),
+                config.get(key),
+            )
             for key in resume_config_keys
-            if saved_config.get(key) != config.get(key)
+            if saved_config.get(key, resume_defaults.get(key)) != config.get(key)
         }
         if changed:
             raise ValueError(f"resume configuration mismatch: {changed}")
@@ -291,7 +330,11 @@ def main(argv: list[str] | None = None) -> None:
             model.eval()
             model.config.use_cache = True
             instances = choose_instances(
-                buckets, update, rng, count=args.prompts_per_update
+                buckets,
+                update,
+                rng,
+                count=args.prompts_per_update,
+                curriculum=not args.no_curriculum,
             )
             samples: list[tuple[TurnSample, float]] = []
             update_rewards: list[float] = []
@@ -387,8 +430,8 @@ def main(argv: list[str] | None = None) -> None:
                     args.base_model,
                     adapter_dir,
                     args.dev_instances,
-                    RESULTS / f"grpo_update{update}.jsonl",
-                    RESULTS / f"grpo_update{update}.metrics.json",
+                    args.results_dir / f"grpo_update{update}.jsonl",
+                    args.results_dir / f"grpo_update{update}.metrics.json",
                     args.device,
                 )
                 score = 0.5 * metrics.get("sorting", {}).get("success_rate", 0.0) + 0.5 * metrics.get(

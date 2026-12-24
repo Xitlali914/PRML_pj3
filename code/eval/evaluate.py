@@ -56,11 +56,12 @@ def act(
     valid_actions: list[str],
     device: str,
     max_new_tokens: int = 48,
+    allow_retry: bool = True,
 ) -> tuple[str, bool, str, int]:
     text = generate_text(model, tokenizer, prompt, device, max_new_tokens, do_sample=False)
     action, parsed = parse_action(text, valid_actions)
     retries = 0
-    if not parsed:
+    if not parsed and allow_retry:
         retries = 1
         text = generate_text(
             model, tokenizer, repair_prompt(prompt, tokenizer), device,
@@ -76,8 +77,13 @@ def evaluate(
     instances: list[dict],
     device: str = "cuda",
     max_actions: int = MAX_ENV_ACTIONS,
+    allow_retry: bool = True,
+    use_history: bool = True,
+    observation_context: str = "contextual",
 ) -> tuple[list[dict], dict]:
     validate_action_limit(max_actions)
+    if observation_context not in {"contextual", "legacy"}:
+        raise ValueError(f"unknown observation context: {observation_context}")
     env = TWXEnv()
     results: list[dict] = []
     stats: dict[str, dict] = defaultdict(
@@ -107,14 +113,28 @@ def evaluate(
                     env.observation,
                     env.inventory,
                     env.valid_actions,
-                    history,
+                    history if use_history else [],
                     tokenizer=tokenizer,
                     max_prompt_tokens=MAX_PROMPT_TOKENS,
-                    initial_observation=initial_observation,
+                    initial_observation=(
+                        initial_observation
+                        if observation_context == "contextual" and use_history
+                        else None
+                    ),
                 )
-                action, parsed, _text, retry_count = act(
-                    model, tokenizer, prompt, env.valid_actions, device
-                )
+                if allow_retry:
+                    action, parsed, _text, retry_count = act(
+                        model, tokenizer, prompt, env.valid_actions, device
+                    )
+                else:
+                    action, parsed, _text, retry_count = act(
+                        model,
+                        tokenizer,
+                        prompt,
+                        env.valid_actions,
+                        device,
+                        allow_retry=False,
+                    )
                 retries += retry_count
                 step = env.step(action)
                 actions.append(action)
@@ -134,6 +154,7 @@ def evaluate(
                 "game": instance["game"],
                 "seed": instance["seed"],
                 "params": instance.get("params", ""),
+                "observation_context": observation_context,
                 "success": success,
                 "failure": bool(step is not None and step.failure),
                 "score": float(step.score) if step is not None else 0.0,
@@ -211,8 +232,16 @@ def main(argv: list[str] | None = None) -> None:
         instances = instances[: args.limit]
 
     model, tokenizer = load_eval_model(args.model_dir, args.base_model, args.device)
-    results, metrics = evaluate(model, tokenizer, instances, device=args.device,
-                                max_actions=args.max_actions)
+    results, metrics = evaluate(
+        model,
+        tokenizer,
+        instances,
+        device=args.device,
+        max_actions=args.max_actions,
+        allow_retry=not args.no_retry,
+        use_history=not args.no_history,
+        observation_context=args.observation_context,
+    )
 
     output = Path(args.output)
     write_jsonl(output, results)

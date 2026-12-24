@@ -5,9 +5,10 @@ __pycache__/
 .pytest_cache/
 *.egg-info/
 
-# Generated data: regenerate with `python -m code.data.generate_all`
+# Generated data: regenerate with `python -m code.data.generate_all` / `code.train.dpo collect`
 data/instances/
 data/sft/
+data/dpo/
 data/validation_report.json
 
 # Model weights (downloaded separately; never committed)
