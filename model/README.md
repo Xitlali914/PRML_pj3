@@ -10,7 +10,7 @@ On the course server, the code directly loads the official post-trained Qwen3-4B
 /shared/models/Qwen3-4B
 ```
 
-No local copy is required. To override the base model location on another machine, set `BASE_MODEL=/path/to/Qwen3-4B` or pass `--base-model /path/to/Qwen3-4B` (when `/shared/models/Qwen3-4B` does not exist, `code/paths.py` falls back to `model/Qwen3-4B`).
+No local copy is required. To override the base model location on another machine, set `BASE_MODEL=/path/to/Qwen3-4B` or pass `--base-model /path/to/Qwen3-4B` (when `/shared/models/Qwen3-4B` does not exist, `src/paths.py` falls back to `model/Qwen3-4B`).
 
 ## 2. Trained Stage Outputs
 
@@ -33,4 +33,4 @@ model/
     └── result.json    # Dev score and run config
 ```
 
-Optional GRPO ablation runs created via `code.train.ablate` write to isolated directories under `model/ablations/<run_id>/<variant>/` so main stage weights are never overwritten.
+Optional GRPO ablation runs created via `src.train.ablate` write to isolated directories under `model/ablations/<run_id>/<variant>/` so main stage weights are never overwritten.

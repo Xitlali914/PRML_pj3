@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 def main(argv: list[str] | None = None) -> int:
     """Execute the shared evaluator for canonical project instances."""
     command = list(sys.argv[1:] if argv is None else argv)
-    from code.eval.evaluate import main as evaluate_main
+    from src.eval.evaluate import main as evaluate_main
 
     evaluate_main(command)
     return 0
