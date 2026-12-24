@@ -27,7 +27,7 @@ from transformers import get_cosine_schedule_with_warmup  # noqa: E402
 
 from code.data.io_utils import read_json, read_jsonl, write_json  # noqa: E402
 from code.env.prompt import MAX_ACTION_TOKENS, MAX_PROMPT_TOKENS, render_prompt, target_text  # noqa: E402
-from code.paths import BASE_MODEL_DIR, RESULTS, SFT, SFT_DIR  # noqa: E402
+from code.paths import BASE_MODEL_DIR, INSTANCES, RESULTS, SFT, SFT_DIR  # noqa: E402
 from code.train.model import (  # noqa: E402
     attach_lora,
     load_base_model,
@@ -150,7 +150,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--base-model", type=Path, default=BASE_MODEL_DIR)
     parser.add_argument("--train-data", type=Path, default=SFT / "turns_train.jsonl")
     parser.add_argument("--val-data", type=Path, default=SFT / "turns_val.jsonl")
-    parser.add_argument("--dev-instances", type=Path, default=Path("data/instances/dev.jsonl"))
+    parser.add_argument("--dev-instances", type=Path, default=INSTANCES / "dev.jsonl")
     parser.add_argument("--output-dir", type=Path, default=SFT_DIR)
     parser.add_argument("--epochs", type=int, default=2)
     parser.add_argument("--lr", type=float, default=1e-4)
@@ -182,13 +182,6 @@ def main(argv: list[str] | None = None) -> None:
         collate_fn=collator,
         num_workers=0,
         generator=generator,
-    )
-    val_loader = DataLoader(
-        val_dataset,
-        batch_size=args.micro_batch,
-        shuffle=False,
-        collate_fn=collator,
-        num_workers=0,
     )
 
     trainable = [parameter for parameter in model.parameters() if parameter.requires_grad]
@@ -228,7 +221,6 @@ def main(argv: list[str] | None = None) -> None:
             model.train()
             optimizer.zero_grad(set_to_none=True)
             running_loss = 0.0
-            running_tokens = 0
             update_index = 0
             for step, batch in enumerate(train_loader, 1):
                 batch = {key: value.to(args.device) for key, value in batch.items()}
@@ -247,7 +239,6 @@ def main(argv: list[str] | None = None) -> None:
                 loss = -(gathered * batch["target_mask"]).sum() / token_count
                 (loss / args.grad_accum).backward()
                 running_loss += float(loss.detach())
-                running_tokens += int(token_count)
 
                 if step % args.grad_accum == 0 or step == len(train_loader):
                     torch.nn.utils.clip_grad_norm_(trainable, 1.0)

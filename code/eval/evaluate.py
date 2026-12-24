@@ -92,12 +92,19 @@ def evaluate(
     )
     try:
         for index, instance in enumerate(instances, 1):
+            fold = instance.get("fold", "test")
+            params = instance.get("params", "")
+            instance_id = (
+                instance.get("id")
+                or f"{instance['game']}-{fold}-{int(instance['seed']):06d}"
+            )
             env.reset(
                 instance["game"],
                 instance["seed"],
-                fold=instance["fold"],
-                params=instance.get("params", ""),
+                fold=fold,
+                params=params,
             )
+            task_text = instance.get("task") or env.task
             initial_observation = env.observation
             history: list[tuple[str, str]] = []
             actions: list[str] = []
@@ -109,7 +116,7 @@ def evaluate(
 
             for step_index in range(max_actions):
                 prompt = render_prompt(
-                    instance["task"],
+                    task_text,
                     env.observation,
                     env.inventory,
                     env.valid_actions,
@@ -150,10 +157,10 @@ def evaluate(
             success = bool(step is not None and step.success)
             steps = len(actions)
             row = {
-                "id": instance["id"],
+                "id": instance_id,
                 "game": instance["game"],
                 "seed": instance["seed"],
-                "params": instance.get("params", ""),
+                "params": params,
                 "observation_context": observation_context,
                 "success": success,
                 "failure": bool(step is not None and step.failure),

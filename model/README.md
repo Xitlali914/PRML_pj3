@@ -1,25 +1,36 @@
-# Model weights
+# Model Directory Layout
 
-This directory is git-ignored. On the course server, put the official Qwen3-4B snapshot here as:
+All model weights and checkpoints are excluded from Git via `.gitignore`.
 
-```
-model/Qwen3-4B/
-```
+## 1. Shared Base Model (Server Read-Only)
 
-The server copy is `cp -a /shared/models/Qwen3-4B model/Qwen3-4B`.
-The code renders every prompt through this tokenizer's chat template with
-`enable_thinking=False`.
+On the course server, the code directly loads the official post-trained Qwen3-4B base model from:
 
-Training writes:
-
-```
-model/sft/adapter/     # LoRA adapter of the selected SFT epoch
-model/sft/merged/      # merged full weights, used for evaluation
-model/grpo/adapter/    # LoRA adapter of the selected GRPO update
-model/grpo/merged/     # merged full weights, used by run.py
+```text
+/shared/models/Qwen3-4B
 ```
 
-Training and formal evaluation should run on the course server GPU nodes. The
-local checkout does not need to retain model weights. All scripts accept
-`--base-model` / `--output-dir` overrides, so server-side paths can be passed
-explicitly.
+No local copy is required. To override the base model location on another machine, set `BASE_MODEL=/path/to/Qwen3-4B` or pass `--base-model /path/to/Qwen3-4B` (when `/shared/models/Qwen3-4B` does not exist, `code/paths.py` falls back to `model/Qwen3-4B`).
+
+## 2. Trained Stage Outputs
+
+Running the standard reproduction scripts populates:
+
+```text
+model/
+├── sft/
+│   ├── adapter/       # Selected SFT LoRA adapter (used to initialize GRPO & DPO)
+│   ├── merged/        # Merged full weights for SFT evaluation
+│   └── result.json    # Selected epoch and dev score
+├── grpo/
+│   ├── adapter/       # Best GRPO LoRA adapter
+│   ├── merged/        # Merged full weights for GRPO evaluation
+│   ├── latest         # Symlink to the latest checkpoint for automatic resume
+│   └── result.json    # Best update, dev score, and run config
+└── dpo/
+    ├── adapter/       # Trained DPO LoRA adapter
+    ├── merged/        # Merged full weights for DPO evaluation
+    └── result.json    # Dev score and run config
+```
+
+Optional GRPO ablation runs created via `code.train.ablate` write to isolated directories under `model/ablations/<run_id>/<variant>/` so main stage weights are never overwritten.

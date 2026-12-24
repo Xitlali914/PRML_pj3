@@ -20,8 +20,9 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from code.data.io_utils import read_jsonl, write_json, write_jsonl  # noqa: E402
-from code.paths import BASE_MODEL_DIR, INSTANCES  # noqa: E402
+from code.data.io_utils import read_json, read_jsonl, write_json, write_jsonl  # noqa: E402
+from code.env.protocol import MAX_ENV_ACTIONS  # noqa: E402
+from code.paths import BASE_MODEL_DIR, DPO_DATA, DPO_DIR, INSTANCES, SFT_DIR  # noqa: E402
 from code.train.model import (  # noqa: E402
     load_eval_model,
     load_trainable_adapter,
@@ -390,25 +391,34 @@ def train(args: argparse.Namespace) -> None:
     del trainable, optimizer, model
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
-    write_json(
-        args.output_dir / "config.json",
-        {
-            "base_model": str(args.base_model),
-            "sft_adapter": str(args.sft_adapter),
-            "preferences": str(args.preferences),
-            "preference_pairs": len(preferences),
-            "epochs": args.epochs,
-            "lr": args.lr,
-            "beta": args.beta,
-            "batch_size": args.batch_size,
-            "grad_accum": args.grad_accum,
-            "seed": args.seed,
-        },
-    )
+    config = {
+        "base_model": str(args.base_model),
+        "sft_adapter": str(args.sft_adapter),
+        "preferences": str(args.preferences),
+        "preference_pairs": len(preferences),
+        "epochs": args.epochs,
+        "lr": args.lr,
+        "beta": args.beta,
+        "batch_size": args.batch_size,
+        "grad_accum": args.grad_accum,
+        "observation_context": "contextual",
+        "seed": args.seed,
+    }
+    write_json(args.output_dir / "config.json", config)
     evaluate_dev(
         args.base_model, adapter_dir, args.dev_instances, args.output_dir, args.device
     )
+    dev_metrics = read_json(args.output_dir / "dev.metrics.json")
     merge_adapter(args.base_model, adapter_dir, args.output_dir / "merged", tokenizer)
+    write_json(
+        args.output_dir / "result.json",
+        {
+            "dev_score": dev_metrics.get("overall", {}).get("score", 0.0),
+            "sorting": dev_metrics.get("sorting", {}),
+            "mapreader": dev_metrics.get("mapreader", {}),
+            "config": config,
+        },
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -419,33 +429,47 @@ def build_parser() -> argparse.ArgumentParser:
         "collect", help="collect train-fold on-policy preference pairs"
     )
     collect_parser.add_argument("--base-model", type=Path, default=BASE_MODEL_DIR)
-    collect_parser.add_argument("--policy-adapter", type=Path, required=True)
+    collect_parser.add_argument(
+        "--policy-adapter", type=Path, default=SFT_DIR / "adapter"
+    )
     collect_parser.add_argument("--instances-dir", type=Path, default=INSTANCES)
     collect_parser.add_argument(
-        "--output", type=Path, required=True, help="output train-fold preference JSONL"
+        "--output",
+        type=Path,
+        default=DPO_DATA / "preferences.jsonl",
+        help="output train-fold preference JSONL",
     )
     collect_parser.add_argument("--instances-per-bucket", type=int, default=50)
     collect_parser.add_argument("--group-size", type=int, default=8)
-    collect_parser.add_argument("--max-actions", type=int, default=10)
+    collect_parser.add_argument(
+        "--max-actions",
+        type=int,
+        default=MAX_ENV_ACTIONS,
+        choices=range(1, MAX_ENV_ACTIONS + 1),
+    )
     collect_parser.add_argument("--max-new-tokens", type=int, default=48)
     collect_parser.add_argument("--progress-weight", type=float, default=0.5)
     collect_parser.add_argument("--invalid-weight", type=float, default=0.05)
-    collect_parser.add_argument("--seed", type=int, default=1234)
+    collect_parser.add_argument("--seed", type=int, default=4321)
     collect_parser.add_argument("--device", default="cuda")
     collect_parser.set_defaults(func=collect)
 
     train_parser = commands.add_parser("train", help="train DPO on preference pairs")
     train_parser.add_argument("--base-model", type=Path, default=BASE_MODEL_DIR)
-    train_parser.add_argument("--sft-adapter", type=Path, required=True)
-    train_parser.add_argument("--preferences", type=Path, required=True)
+    train_parser.add_argument(
+        "--sft-adapter", type=Path, default=SFT_DIR / "adapter"
+    )
+    train_parser.add_argument(
+        "--preferences", type=Path, default=DPO_DATA / "preferences.jsonl"
+    )
     train_parser.add_argument("--dev-instances", type=Path, default=INSTANCES / "dev.jsonl")
-    train_parser.add_argument("--output-dir", type=Path, required=True)
+    train_parser.add_argument("--output-dir", type=Path, default=DPO_DIR)
     train_parser.add_argument("--epochs", type=int, default=1)
     train_parser.add_argument("--lr", type=float, default=5e-6)
     train_parser.add_argument("--beta", type=float, default=0.1)
     train_parser.add_argument("--batch-size", type=int, default=1)
-    train_parser.add_argument("--grad-accum", type=int, default=8)
-    train_parser.add_argument("--seed", type=int, default=1234)
+    train_parser.add_argument("--grad-accum", type=int, default=1)
+    train_parser.add_argument("--seed", type=int, default=4321)
     train_parser.add_argument("--device", default="cuda")
     train_parser.set_defaults(func=train)
     return parser

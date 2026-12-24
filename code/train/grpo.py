@@ -10,7 +10,6 @@ import random
 import shutil
 import subprocess
 import sys
-from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -166,7 +165,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--resume-dir", type=Path, default=None,
                         help="checkpoint directory (contains adapter/ and state.pt)")
     parser.add_argument("--instances-dir", type=Path, default=INSTANCES)
-    parser.add_argument("--dev-instances", type=Path, default=Path("data/instances/dev.jsonl"))
+    parser.add_argument("--dev-instances", type=Path, default=INSTANCES / "dev.jsonl")
     parser.add_argument("--output-dir", type=Path, default=GRPO_DIR)
     parser.add_argument("--updates", type=int, default=300)
     parser.add_argument("--group-size", type=int, default=8)
@@ -323,7 +322,6 @@ def main(argv: list[str] | None = None) -> None:
                 [state.cpu() for state in resume_state["cuda_rng"]]
             )
         print(f"[grpo] resumed from {resume_state_path} at update {start_update}")
-    stats: Counter = Counter()
 
     try:
         for update in range(start_update, updates + 1):
@@ -351,16 +349,10 @@ def main(argv: list[str] | None = None) -> None:
                 advantages = [(value - mean) / (std + 1e-4) for value in rewards]
                 for trajectory, advantage in zip(trajectories, advantages):
                     update_rewards.append(trajectory.reward.total)
-                    stats["success"] += int(trajectory.success)
-                    stats["failure"] += int(trajectory.failure)
-                    stats["invalid"] += trajectory.invalid
-                    stats["unparsed"] += trajectory.unparsed
-                    stats["trajectories"] += 1
                     for turn in trajectory.turns:
                         samples.append((turn, advantage))
 
             if not samples:
-                stats["skipped_updates"] += 1
                 record = {"update": update, "skipped": True}
                 log_handle.write(json.dumps(record, sort_keys=True) + "\n")
                 log_handle.flush()
