@@ -5,12 +5,12 @@ __pycache__/
 .pytest_cache/
 *.egg-info/
 
-# Generated data: regenerate with `bash scripts/gen_data.sh` / `code.train.dpo collect`
-data/instances/
-data/sft/
-data/dpo/
-data/selftest/
-data/validation_report.json
+# Generated data: regenerate with `bash src/scripts/gen_data.sh` / `src.train.dpo collect`
+src/datasets/instances/
+src/datasets/sft/
+src/datasets/dpo/
+src/datasets/selftest/
+src/datasets/validation_report.json
 
 # Model weights (downloaded separately; never committed)
 model/*
@@ -29,9 +29,9 @@ Thumbs.db
 .vscode/
 
 # LaTeX
-report/*.aux
-report/*.log
-report/*.out
-report/*.bbl
-report/*.blg
-report/*.toc
+src/report/*.aux
+src/report/*.log
+src/report/*.out
+src/report/*.bbl
+src/report/*.blg
+src/report/*.toc
