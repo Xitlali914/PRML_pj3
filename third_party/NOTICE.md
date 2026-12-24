@@ -20,7 +20,11 @@ PRML Project 3. No files in these packages have been edited.
 - Upstream: https://www.py4j.org/ (https://github.com/bartdag/py4j)
 - License: BSD 3-Clause (see `py4j/LICENSE.txt`)
 - Files taken from the `py4j` Python package installed from PyPI version
-  0.10.9.9, excluding tests and `__pycache__`.
+  0.10.9.9, excluding tests and `__pycache__`. The matching
+  `share/py4j/py4j0.10.9.9.jar` is included in the vendored tree so Py4J's
+  standard jar discovery can start the local gateway without a separate
+  package installation.
+- JAR SHA256: `A290B759BA7647FC5A3411AFAE20698BD069AEF77915F8ED53A0EFA0045CCB2E`
 
 ## Why these are vendored
 

@@ -117,8 +117,8 @@ TextWorldExpress ──► 实例池/dev/test
 ### 5.1 环境接口
 
 `TWXEnv` 提供 `reset(game, seed, fold, params)` 与 `step(action)`；
-`done` 由 harness 按 `success` / `failure` / `steps==10` 判定，不依赖
-`envStepLimit`；无效动作＝观测以 `Unknown action` 开头。
+`done` 由 harness 按 `success` / `failure` / `steps==10` 判定，环境 wrapper
+也会在第 10 次动作后拒绝下一次调用。无效动作＝观测以 `Unknown action` 开头。
 
 ### 5.2 Qwen3 chat prompt
 
@@ -240,14 +240,15 @@ python -m code.train.grpo \
 
 300 update；dev 最佳 94.5%（update 250），实际耗时 8h38m。
 
+封存数值与服务器当前保留的逐题评测文件存在差异。服务器归档中 update 225 与 250 均为总体 95.0%，并记录 update 225 为最佳。核对细节与最终核验要求见 `report/EXPERIMENTS.md` 第 10 节。
+
 ---
 
 ## 9. 评测
 
 - 本地 dev/test 用 `code.eval.evaluate`；
 - `scripts/eval_test.sh` 调用本地 test；
-- **官方测试文件尚未提供，`run.py` 仅为占位入口**；待格式确定后实现
-  实例加载/字段映射；
+- `run.py` 已接入项目标准 JSONL 与共享评测循环；官方字段映射仍待课程格式确认；
 - 指标：成功率、成功平均步数、无效动作比例；两任务各 50%。
 
 ---
@@ -306,4 +307,4 @@ bash scripts/eval_test.sh
 | Map Reader 10 步预算 | 训练/评测都限制 d≤3；d=3 为 9 步 |
 | 测试泄漏 | train/dev/test 分折 + 哈希冻结；test 只跑一次 |
 | 格式重试 | 只允许一次修复重试，记录 retries/unparsed |
-| 官方测试格式未知 | `run.py` 占位，拿到文件后再适配 |
+| 官方测试格式未知 | `run.py` 已支持项目标准 JSONL，待课程字段适配 |

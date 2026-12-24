@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -20,9 +19,9 @@ from code.env.prompt import (  # noqa: E402
     render_prompt,
     repair_prompt,
 )
+from code.env.protocol import MAX_ENV_ACTIONS, validate_action_limit  # noqa: E402
 from code.env.twx import TWXEnv  # noqa: E402
-from code.paths import RESULTS  # noqa: E402
-from code.train.model import load_eval_model, set_seed  # noqa: E402
+from code.eval.cli import build_parser  # noqa: E402
 
 
 @torch.inference_mode()
@@ -76,8 +75,9 @@ def evaluate(
     tokenizer,
     instances: list[dict],
     device: str = "cuda",
-    max_actions: int = 10,
+    max_actions: int = MAX_ENV_ACTIONS,
 ) -> tuple[list[dict], dict]:
+    validate_action_limit(max_actions)
     env = TWXEnv()
     results: list[dict] = []
     stats: dict[str, dict] = defaultdict(
@@ -92,6 +92,7 @@ def evaluate(
                 fold=instance["fold"],
                 params=instance.get("params", ""),
             )
+            initial_observation = env.observation
             history: list[tuple[str, str]] = []
             actions: list[str] = []
             observations: list[str] = []
@@ -109,6 +110,7 @@ def evaluate(
                     history,
                     tokenizer=tokenizer,
                     max_prompt_tokens=MAX_PROMPT_TOKENS,
+                    initial_observation=initial_observation,
                 )
                 action, parsed, _text, retry_count = act(
                     model, tokenizer, prompt, env.valid_actions, device
@@ -199,18 +201,9 @@ def evaluate(
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model-dir", required=True)
-    parser.add_argument("--base-model", default=None,
-                        help="base model directory when --model-dir is a LoRA adapter")
-    parser.add_argument("--instances", required=True)
-    parser.add_argument("--output", required=True)
-    parser.add_argument("--metrics", default=None)
-    parser.add_argument("--max-actions", type=int, default=10)
-    parser.add_argument("--limit", type=int, default=0)
-    parser.add_argument("--device", default="cuda")
-    parser.add_argument("--seed", type=int, default=1234)
-    args = parser.parse_args(argv)
+    args = build_parser().parse_args(argv)
+
+    from code.train.model import load_eval_model, set_seed
 
     set_seed(args.seed)
     instances = read_jsonl(Path(args.instances))
@@ -218,9 +211,8 @@ def main(argv: list[str] | None = None) -> None:
         instances = instances[: args.limit]
 
     model, tokenizer = load_eval_model(args.model_dir, args.base_model, args.device)
-    results, metrics = evaluate(
-        model, tokenizer, instances, device=args.device, max_actions=args.max_actions
-    )
+    results, metrics = evaluate(model, tokenizer, instances, device=args.device,
+                                max_actions=args.max_actions)
 
     output = Path(args.output)
     write_jsonl(output, results)

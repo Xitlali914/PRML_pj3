@@ -4,7 +4,7 @@ The wrapper has three jobs:
   * import the vendored package (never a system installation),
   * verify the packaged JAR is the expected build,
   * expose a small, deterministic interface for data generation, rollout and
-    evaluation, with the 10-action budget enforced by the caller.
+    evaluation, with a hard per-instance environment action limit.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from code.paths import THIRD_PARTY
+from code.env.protocol import MAX_ENV_ACTIONS, ensure_action_available
 
 EXPECTED_JAR_SHA256 = (
     "23da9ab053dde2de003b4556a2734af3225dc3a0ef8af7354df53aafb5c77d99"
@@ -102,9 +103,14 @@ class Step:
 class TWXEnv:
     """One JVM-backed environment, reset between instances."""
 
-    def __init__(self, env_step_limit: int = 100):
+    def __init__(self, env_step_limit: int = MAX_ENV_ACTIONS):
+        if not 1 <= env_step_limit <= MAX_ENV_ACTIONS:
+            raise ValueError(
+                f"env_step_limit must be between 1 and {MAX_ENV_ACTIONS}"
+            )
         verify_jar()
         self._env = TextWorldExpressEnv(envStepLimit=env_step_limit)
+        self.env_step_limit = env_step_limit
         self._loaded: tuple[str, str] | None = None
 
         self.observation = ""
@@ -148,6 +154,7 @@ class TWXEnv:
         )
 
     def step(self, action: str) -> Step:
+        ensure_action_available(self.steps, self.env_step_limit)
         obs, _reward, _done, infos = self._env.step(action)
         self.steps += 1
         self.observation = obs

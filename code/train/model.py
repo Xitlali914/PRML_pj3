@@ -5,11 +5,14 @@ from __future__ import annotations
 import os
 import random
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
-from peft import LoraConfig, PeftModel, get_peft_model
-from transformers import AutoModelForCausalLM, AutoTokenizer
+
+if TYPE_CHECKING:
+    from peft import PeftModel
+    from transformers import AutoModelForCausalLM, AutoTokenizer
 
 LORA_R = 32
 LORA_ALPHA = 64
@@ -34,6 +37,8 @@ def set_seed(seed: int) -> None:
 
 
 def load_tokenizer(model_dir: str | Path, padding_side: str = "right") -> AutoTokenizer:
+    from transformers import AutoTokenizer
+
     tokenizer = AutoTokenizer.from_pretrained(
         str(model_dir), local_files_only=True
     )
@@ -48,6 +53,8 @@ def load_base_model(
     device: str = "cuda",
     for_training: bool = False,
 ) -> AutoModelForCausalLM:
+    from transformers import AutoModelForCausalLM
+
     model = AutoModelForCausalLM.from_pretrained(
         str(model_dir),
         torch_dtype=torch.bfloat16,
@@ -62,6 +69,8 @@ def load_base_model(
 
 
 def attach_lora(model: AutoModelForCausalLM) -> PeftModel:
+    from peft import LoraConfig, get_peft_model
+
     config = LoraConfig(
         r=LORA_R,
         lora_alpha=LORA_ALPHA,
@@ -82,6 +91,8 @@ def is_adapter_dir(path: str | Path) -> bool:
 def load_trainable_adapter(
     base_dir: str | Path, adapter_dir: str | Path, device: str = "cuda"
 ) -> PeftModel:
+    from peft import PeftModel
+
     base = load_base_model(base_dir, device=device, for_training=True)
     model = PeftModel.from_pretrained(
         base, str(adapter_dir), is_trainable=True
@@ -99,6 +110,8 @@ def load_eval_model(
 ) -> tuple[AutoModelForCausalLM, AutoTokenizer]:
     tokenizer = load_tokenizer(model_dir)
     if is_adapter_dir(model_dir):
+        from peft import PeftModel
+
         if base_dir is None:
             import json
 
@@ -133,6 +146,8 @@ def merge_adapter(
     tokenizer: AutoTokenizer,
 ) -> None:
     """Merge on CPU so the GPU stays free for the next stage."""
+    from peft import PeftModel
+
     base = AutoModelForCausalLM.from_pretrained(
         str(base_dir), torch_dtype=torch.bfloat16, local_files_only=True
     )

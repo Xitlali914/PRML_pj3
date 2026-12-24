@@ -1,6 +1,6 @@
 # Model weights
 
-This directory is git-ignored. Put the official Qwen3-4B snapshot here as:
+This directory is git-ignored. On the course server, put the official Qwen3-4B snapshot here as:
 
 ```
 model/Qwen3-4B/
@@ -19,5 +19,7 @@ model/grpo/adapter/    # LoRA adapter of the selected GRPO update
 model/grpo/merged/     # merged full weights, used by run.py
 ```
 
-All scripts accept `--base-model` / `--output-dir` overrides, so the weights can
-live on another disk as long as the paths are passed explicitly.
+Training and formal evaluation should run on the course server GPU nodes. The
+local checkout does not need to retain model weights. All scripts accept
+`--base-model` / `--output-dir` overrides, so server-side paths can be passed
+explicitly.

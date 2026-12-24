@@ -22,6 +22,7 @@ from torch.optim import AdamW  # noqa: E402
 from transformers import get_cosine_schedule_with_warmup  # noqa: E402
 
 from code.data.io_utils import read_json, read_jsonl, write_json  # noqa: E402
+from code.env.protocol import MAX_ENV_ACTIONS  # noqa: E402
 from code.paths import BASE_MODEL_DIR, GRPO_DIR, INSTANCES, RESULTS  # noqa: E402
 from code.train.model import (  # noqa: E402
     load_tokenizer,
@@ -166,7 +167,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--lr", type=float, default=1e-5)
     parser.add_argument("--clip", type=float, default=0.2)
     parser.add_argument("--kl", type=float, default=0.001)
-    parser.add_argument("--max-actions", type=int, default=10)
+    parser.add_argument("--max-actions", type=int, default=MAX_ENV_ACTIONS,
+                        choices=range(1, MAX_ENV_ACTIONS + 1))
     parser.add_argument("--max-new-tokens", type=int, default=48)
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--seed", type=int, default=1234)
@@ -217,7 +219,6 @@ def main(argv: list[str] | None = None) -> None:
     config = {
         "base_model": str(args.base_model),
         "sft_adapter": str(args.sft_adapter) if args.sft_adapter else None,
-        "resume_dir": str(args.resume_dir) if args.resume_dir else None,
         "updates": updates,
         "group_size": args.group_size,
         "prompts_per_update": args.prompts_per_update,
@@ -228,30 +229,60 @@ def main(argv: list[str] | None = None) -> None:
         "kl": args.kl,
         "max_actions": args.max_actions,
         "max_new_tokens": args.max_new_tokens,
+        "eval_every": args.eval_every,
+        "observation_context": "contextual",
         "seed": args.seed,
         "buckets": [list(key) for key in BUCKETS],
     }
-    write_json(args.output_dir / "config.json", config)
+    config_path = args.output_dir / "config.json"
+    if resume_state_path is None:
+        write_json(config_path, config)
+    else:
+        if not config_path.is_file():
+            raise FileNotFoundError(f"resume run config is missing: {config_path}")
+        with config_path.open(encoding="utf-8") as handle:
+            saved_config = json.load(handle)
+        resume_config_keys = (
+            "base_model", "updates", "group_size", "prompts_per_update",
+            "micro_batch", "grad_accum", "lr", "clip", "kl", "max_actions",
+            "max_new_tokens", "eval_every", "seed", "buckets",
+            "observation_context",
+        )
+        changed = {
+            key: (saved_config.get(key), config.get(key))
+            for key in resume_config_keys
+            if saved_config.get(key) != config.get(key)
+        }
+        if changed:
+            raise ValueError(f"resume configuration mismatch: {changed}")
+
+    if resume_state_path is not None:
+        resume_state = torch.load(
+            resume_state_path, map_location="cpu", weights_only=False
+        )
     log_path = args.output_dir / "grpo_log.jsonl"
-    log_handle = log_path.open("w", encoding="utf-8", newline="\n")
+    log_handle = log_path.open(
+        "a" if resume_state_path is not None else "w",
+        encoding="utf-8",
+        newline="\n",
+    )
 
     rng = random.Random(args.seed)
     start_update = 1
     best_score = -1.0
     best_update = -1
     if resume_state_path is not None:
-        resume_state = torch.load(
-            resume_state_path, map_location=args.device, weights_only=False
-        )
         optimizer.load_state_dict(resume_state["optimizer"])
         scheduler.load_state_dict(resume_state["scheduler"])
         start_update = int(resume_state["update"]) + 1
         best_score = float(resume_state["best_score"])
         best_update = int(resume_state["best_update"])
         rng.setstate(resume_state["rng"])
-        torch.set_rng_state(resume_state["torch_rng"])
+        torch.set_rng_state(resume_state["torch_rng"].cpu())
         if torch.cuda.is_available() and resume_state.get("cuda_rng"):
-            torch.cuda.set_rng_state_all(resume_state["cuda_rng"])
+            torch.cuda.set_rng_state_all(
+                [state.cpu() for state in resume_state["cuda_rng"]]
+            )
         print(f"[grpo] resumed from {resume_state_path} at update {start_update}")
     stats: Counter = Counter()
 

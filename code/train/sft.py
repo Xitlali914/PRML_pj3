@@ -43,6 +43,12 @@ class TurnDataset(Dataset):
         self.rows = read_jsonl(path)
         self.tokenizer = tokenizer
         self.max_prompt_tokens = max_prompt_tokens
+        # Existing data stores complete trajectories on one side of the split.
+        # Recover the public initial observation without regenerating frozen data.
+        self.initial_observations = {
+            row["trajectory_id"]: row["observation"]
+            for row in self.rows if row["turn_index"] == 0
+        }
 
     def __len__(self) -> int:
         return len(self.rows)
@@ -58,6 +64,9 @@ class TurnDataset(Dataset):
             history,
             tokenizer=self.tokenizer,
             max_prompt_tokens=self.max_prompt_tokens,
+            initial_observation=row.get(
+                "initial_observation", self.initial_observations.get(row["trajectory_id"])
+            ),
         )
         target = target_text(row["target_action"], self.tokenizer)
         prompt_ids = self.tokenizer(prompt, add_special_tokens=False)["input_ids"]
@@ -202,6 +211,7 @@ def main(argv: list[str] | None = None) -> None:
         "grad_accum": args.grad_accum,
         "max_prompt_tokens": MAX_PROMPT_TOKENS,
         "max_action_tokens": MAX_ACTION_TOKENS,
+        "observation_context": "contextual",
         "train_samples": len(train_dataset),
         "val_samples": len(val_dataset),
         "seed": args.seed,

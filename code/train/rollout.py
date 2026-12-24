@@ -12,6 +12,7 @@ from code.env.prompt import (
     render_prompt,
     repair_prompt,
 )
+from code.env.protocol import MAX_ENV_ACTIONS, validate_action_limit
 from code.env.twx import TWXEnv
 from code.train.reward import RewardParts, episode_reward
 
@@ -43,7 +44,7 @@ class RolloutEngine:
         tokenizer,
         device: str = "cuda",
         group_size: int = 8,
-        max_actions: int = 10,
+        max_actions: int = MAX_ENV_ACTIONS,
         max_new_tokens: int = 48,
         temperature: float = 1.0,
     ):
@@ -51,7 +52,7 @@ class RolloutEngine:
         self.tokenizer = tokenizer
         self.device = device
         self.group_size = group_size
-        self.max_actions = max_actions
+        self.max_actions = validate_action_limit(max_actions)
         self.max_new_tokens = max_new_tokens
         self.temperature = temperature
         self.tokenizer.padding_side = "left"
@@ -122,6 +123,7 @@ class RolloutEngine:
         active = [
             {
                 "env": env,
+                "initial_observation": env.observation,
                 "history": [],
                 "turns": [],
                 "done": False,
@@ -147,6 +149,7 @@ class RolloutEngine:
                     active[index]["history"],
                     tokenizer=self.tokenizer,
                     max_prompt_tokens=MAX_PROMPT_TOKENS,
+                    initial_observation=active[index]["initial_observation"],
                 )
                 for index in todo
             ]

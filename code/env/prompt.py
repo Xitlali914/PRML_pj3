@@ -16,6 +16,8 @@ MAX_HISTORY = 6
 MAX_HISTORY_OBS_TOKENS = 120
 MAX_ACTION_TOKENS = 48
 
+_MAP_HEADER = "The map reads:"
+
 SYSTEM_PROMPT = (
     "You are an agent playing a text game. At each turn, choose exactly one action. "
     "Reply with the action inside <action></action> and nothing else."
@@ -44,6 +46,33 @@ def _truncate_to_tokens(text: str, tokenizer: Any, max_tokens: int) -> str:
 
 def _count_tokens(text: str, tokenizer: Any) -> int:
     return len(tokenizer.encode(text, add_special_tokens=False))
+
+
+def contextual_observations(
+    initial_observation: str,
+    observation: str,
+    history: Sequence[tuple[str, str]],
+) -> tuple[str, list[tuple[str, str]]]:
+    """Pair map observations with the most recent room text already seen.
+
+    Reading a map replaces the room observation, including its directions.
+    Copy public room text forward in chronological order; do not infer a room,
+    a route, or an action from the map. The caller keeps raw episode history.
+    """
+    last_room = initial_observation if "You are in the " in initial_observation else ""
+    contextual_history = []
+    for action, past_observation in history:
+        if "You are in the " in past_observation:
+            last_room = past_observation
+        shown = past_observation
+        if past_observation.startswith(_MAP_HEADER) and last_room:
+            shown = last_room.rstrip() + "\n" + past_observation
+        contextual_history.append((action, shown))
+
+    current = observation
+    if observation.startswith(_MAP_HEADER) and last_room:
+        current = last_room.rstrip() + "\n" + observation
+    return current, contextual_history
 
 
 def _user_content(
@@ -105,6 +134,7 @@ def render_prompt(
     valid_actions: Sequence[str],
     history: Sequence[tuple[str, str]],
     tokenizer: Any,
+    initial_observation: str,
     max_prompt_tokens: int = MAX_PROMPT_TOKENS,
     max_history: int = MAX_HISTORY,
     max_history_obs_tokens: int = MAX_HISTORY_OBS_TOKENS,
@@ -114,40 +144,43 @@ def render_prompt(
     History is capped at ``max_history`` steps, each history observation is
     collapsed and truncated, and the final prompt is kept under
     ``max_prompt_tokens`` by dropping old history and then shortening the
-    current observation.
+    current observation. Previously seen room descriptions accompany map
+    observations using only text already shown in the current episode.
     """
     if tokenizer is None:
         raise ValueError("the Qwen3-4B renderer requires a tokenizer")
 
+    observation, history = contextual_observations(
+        initial_observation, observation, history
+    )
+
     hist = [
         (action, _one_line(_truncate_to_tokens(obs, tokenizer, max_history_obs_tokens)))
         for action, obs in history
-    ][-max_history:]
+    ][-max_history:] if max_history > 0 else []
 
-    text = _render_chat(task, observation, inventory, valid_actions, hist, tokenizer)
+    def render(current: str) -> str:
+        return _render_chat(task, current, inventory, valid_actions, hist, tokenizer)
+
+    text = render(observation)
     if _count_tokens(text, tokenizer) <= max_prompt_tokens:
         return text
 
     while hist and _count_tokens(text, tokenizer) > max_prompt_tokens:
         hist.pop(0)
-        text = _render_chat(task, observation, inventory, valid_actions, hist, tokenizer)
-    if _count_tokens(text, tokenizer) <= max_prompt_tokens:
-        return text
-
+        text = render(observation)
     ids = tokenizer.encode(observation, add_special_tokens=False)
     lo, hi = 0, len(ids)
     while lo < hi:
         mid = (lo + hi + 1) // 2
         candidate = tokenizer.decode(ids[:mid], skip_special_tokens=True)
-        candidate_text = _render_chat(
-            task, candidate, inventory, valid_actions, hist, tokenizer
-        )
+        candidate_text = render(candidate)
         if _count_tokens(candidate_text, tokenizer) <= max_prompt_tokens:
             lo = mid
         else:
             hi = mid - 1
     observation = tokenizer.decode(ids[:lo], skip_special_tokens=True)
-    return _render_chat(task, observation, inventory, valid_actions, hist, tokenizer)
+    return render(observation)
 
 
 def target_text(action: str, tokenizer: Any) -> str:
