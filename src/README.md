@@ -11,7 +11,7 @@
 ```text
 PRML_pj3/
 ├── model/                          # 提交时放入合并后的完整 HuggingFace 模型与分词器
-├── run.py                          # 单模型标准 JSONL 评测入口
+├── run.py                          # 课程 Agent 接口与单模型 JSONL 评测入口
 ├── report.pdf                      # 空占位，提交前替换为正式报告
 └── src/
     ├── README.md / plan.md
@@ -77,7 +77,25 @@ python run.py --model-dir model \
   --output results/dev.jsonl --metrics results/dev.metrics.json
 ```
 
-每行输入需要 `game`（`sorting` 或 `mapreader`）和 `seed`，可另给 `params`、`fold`、`id` 和 `task`。逐局动作与观察写入 `results/dev.jsonl`，汇总指标写入 `results/dev.metrics.json`。当前 `run.py` 提供命令行入口，尚未导出课程要求的 `Agent` 类。
+每行输入需要 `game`（`sorting` 或 `mapreader`）和 `seed`，可另给 `params`、`fold`、`id` 和 `task`。逐局动作与观察写入 `results/dev.jsonl`，汇总指标写入 `results/dev.metrics.json`。
+
+### 课程交互接口
+
+课程评测程序可从根目录的 `run.py` 导入 `Agent`。构造时传入本地完整模型目录，包含合并后的权重、配置和分词器。默认使用 CUDA，无可用 GPU 时回退到 CPU。模型在多局之间复用。
+
+```python
+from run import Agent
+
+agent = Agent("model")
+# 每局开始时调用一次，task 为 "sorting" 或 "mapreader"
+agent.reset(task, task_description)
+# 每轮传入课程环境当前的观察和合法动作
+action = agent.act(observation, valid_actions)
+```
+
+调用方负责执行返回的动作，并在下一轮传入执行后的观察。每次 `reset` 都清空历史、初始观察和步数。课程接口没有独立的背包字段，提示词将它标为 `unknown`，保留完整的公开输入供原有提示词逻辑处理。该接口不会启动额外的游戏环境。
+
+模型贪心生成动作，解析失败时最多重试一次。没有合法候选、重试后仍无法匹配、尚未开始新局或已返回 10 个动作时，`act` 返回 `None`。调用方应检查返回值后再执行动作。独立 CLI 仍按原流程使用环境提供的背包信息、记录无效动作并输出指标与轨迹。
 
 ## 服务器环境约定
 

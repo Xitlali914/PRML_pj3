@@ -20,7 +20,6 @@ from src.env.prompt import (  # noqa: E402
     repair_prompt,
 )
 from src.env.protocol import MAX_ENV_ACTIONS, validate_action_limit  # noqa: E402
-from src.env.twx import TWXEnv  # noqa: E402
 from src.eval.cli import build_parser  # noqa: E402
 
 
@@ -84,6 +83,9 @@ def evaluate(
     validate_action_limit(max_actions)
     if observation_context not in {"contextual", "legacy"}:
         raise ValueError(f"unknown observation context: {observation_context}")
+    # Only standalone evaluation owns an environment. The course supplies its own.
+    from src.env.twx import TWXEnv
+
     env = TWXEnv()
     results: list[dict] = []
     stats: dict[str, dict] = defaultdict(

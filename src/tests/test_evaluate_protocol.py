@@ -62,7 +62,7 @@ def evaluate_with_fake_env(episodes, instances, *, max_actions, action=None):
     render.histories = histories
     act = action or Mock(return_value=("continue", True, "<action>continue</action>", 0))
     with (
-        patch.object(evaluation, "TWXEnv", return_value=env),
+        patch("src.env.twx.TWXEnv", return_value=env),
         patch.object(evaluation, "render_prompt", render),
         patch.object(evaluation, "act", act),
     ):
@@ -153,7 +153,7 @@ def test_evaluator_keeps_initial_room_text_with_map_observation():
     ])
     action = Mock(side_effect=lambda *args: next(decisions))
     with (
-        patch.object(evaluation, "TWXEnv", return_value=env),
+        patch("src.env.twx.TWXEnv", return_value=env),
         patch.object(evaluation, "act", action),
     ):
         rows, _ = evaluation.evaluate(
@@ -190,7 +190,7 @@ def test_invalid_and_unparsed_action_counts_are_reported():
 
 
 def test_action_limit_above_course_budget_is_rejected_before_environment_start():
-    with patch.object(evaluation, "TWXEnv") as environment_factory:
+    with patch("src.env.twx.TWXEnv") as environment_factory:
         with unittest.TestCase().assertRaisesRegex(ValueError, "between 1 and 10"):
             evaluation.evaluate(None, None, [], max_actions=11)
     environment_factory.assert_not_called()
