@@ -1,7 +1,7 @@
 % Current run: SFT 22991, GRPO 22998, DPO 22999. All rows use the same 200 dev IDs.
 \begin{table}[ht]
 \centering
-\caption{Development performance. Each task has 100 games. Steps are averaged over successes. All five checkpoints have zero invalid actions. Only SFT epoch 1 required a retry, once in Map Reader.}
+\caption{Development Set performance after supervised initialization. Each task has 100 games. Steps are averaged over successes. All five checkpoints have zero invalid actions. Only SFT epoch 1 required a retry, once in Map Reader.}
 \label{tab:dev}
 \smallskip
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrrr@{}}
@@ -12,9 +12,9 @@ Policy & Checkpoint & Solved & Steps & Solved & Steps & Mean (\%)\\
 \midrule
 SFT & Epoch 1 & 96 & 7.92 & 98 & 6.94 & 97.0\\
 SFT & Epoch 2 (selected) & 97 & 7.92 & 99 & 6.96 & \textbf{98.0}\\
-GRPO & Iteration 50 (selected) & 97 & 7.92 & 99 & 6.96 & \textbf{98.0}\\
-GRPO & Iteration 225 & 96 & 7.90 & 99 & 6.96 & 97.5\\
-DPO & Epoch 1 & 96 & 7.92 & 99 & 6.96 & 97.5\\
+SFT+GRPO & Iteration 50 (selected) & 97 & 7.92 & 99 & 6.96 & \textbf{98.0}\\
+SFT+GRPO & Iteration 225 & 96 & 7.90 & 99 & 6.96 & 97.5\\
+SFT+DPO & Epoch 1 & 96 & 7.92 & 99 & 6.96 & 97.5\\
 \bottomrule
 \end{tabular*}
 \end{table}
@@ -47,20 +47,20 @@ Iterations & Sampling pool & Groups retained & Active iterations & Turns & Steps
 \end{tabular*}
 \end{table}
 
-Only 2.17\% of groups contribute training turns. The rate falls to 1.25\% in the last phase despite the higher share of difficult prompts. The trainer skips the evaluation block whenever an iteration has no retained group. This happens at ten of twelve scheduled checks, including iteration 300. Selection therefore compares iterations 50 and 225 only. With 227 optimizer steps, the run also ends inside its 420-step warmup. These observations limit what this experiment can establish about GRPO.
+Only 2.17\% of groups contribute training turns. The rate falls to 1.25\% in the last phase despite the higher share of difficult prompts. The trainer skips the evaluation block whenever an iteration has no retained group. This happens at ten of twelve scheduled checks, including iteration 300. Selection therefore compares iterations 50 and 225 only. After 227 steps the scheduled learning rate is $5.40\times10^{-6}$, still inside the 420-step warmup. These observations limit what this experiment can establish about GRPO.
 
 \subsection{DPO changes one decision sequence}
 
 From 2,400 sampled games, the exact-prompt rule yields 16 pairs, 13 in Map Reader and three in Sorting. Success distinguishes 11 pairs and reward breaks the other five ties. One epoch gives 16 optimizer steps. DPO matches SFT on 199 action sequences. On the remaining four-object sort it first takes 33\,mg of plastic in place of 12\,mg of acrylic. This single error accounts for the 0.5 percentage point gap.
 
 \newpage
-\section{Held-out evaluation}
+\section{Main results on the project Test Set}
 
 We test each selected policy and the base model on the same 200 held-out project games. The local simulator supplies inventory, which the course interface omits. All four models run sequentially on one GPU with greedy decoding, observation history and one permitted retry per turn.
 
 \begin{table}[ht]
 \centering
-\caption{Project test results on 100 games per task. Success, invalid actions and mean success are percentages. Steps are averaged over successes. Only the base model uses retries.}
+\caption{Test Set results on 100 games per task. Success, invalid actions and mean success are percentages. Steps are averaged over successes. Only the base model uses retries.}
 \label{tab:main}
 \smallskip
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrr@{}}
@@ -71,45 +71,36 @@ Policy & Success & Steps & Invalid & Success & Steps & Invalid & Mean\\
 \midrule
 Base & 16 & 8.31 & 0.00 & 51 & 6.45 & 1.34 & 33.5\\
 SFT  & 99 & 7.98 & 0.00 & 99 & 6.96 & 0.00 & \textbf{99.0}\\
-GRPO & 98 & 7.98 & 0.00 & 99 & 6.96 & 0.00 & 98.5\\
-DPO  & 98 & 7.98 & 0.00 & 99 & 6.96 & 0.00 & 98.5\\
+SFT+GRPO & 98 & 7.98 & 0.00 & 99 & 6.96 & 0.00 & 98.5\\
+SFT+DPO  & 98 & 7.98 & 0.00 & 99 & 6.96 & 0.00 & 98.5\\
 \bottomrule
 \end{tabular*}
 \end{table}
 
 SFT solves 131 more games than the base model. GRPO and DPO each match 198 of the 200 SFT action sequences. Both lose the same four-object sort by putting 25\,mL of metal in the box before 14\,mL of aluminum. Each also changes one route without changing its outcome. GRPO still fails to return the coin in time, while DPO takes another successful path home.
 
-\section{Training GRPO without demonstrations}
-\label{sec:ablations}
-
-We start GRPO with a fresh LoRA adapter on Qwen3-4B, keeping the reward, curriculum, KL penalty, sampling budget and seed fixed. By iteration 50 each run has sampled 3,200 games. Shuffling different numbers of retained turns can change later prompt draws.
-
-\begin{figure}[ht]
+\begin{table}[ht]
 \centering
-\begin{tikzpicture}[x=0.09400cm,y=0.036cm,font=\footnotesize]
-\foreach \y in {20,40,60,80,100} {
-  \draw[black!16] (25,\y)--(125,\y);
-  \node[left] at (25,\y) {\y};
-}
-\foreach \x in {25,50,75,100,125}
-  \node[below] at (\x,17) {\x};
-\node[rotate=90] at (14.04286,60) {Dev success (\%)};
-\node at (75,-5) {GRPO iteration};
-\draw[ink!65,densely dotted,thick] (25,98)--(125,98);
-\node[right,ink] at (125,98) {SFT baseline 98};
-\draw[teal,very thick] plot[mark=*,mark size=1.9pt] coordinates {(25,60)(50,63)(75,69)(100,79)(125,84)};
-\draw[warm,very thick] plot[mark=*,mark size=1.9pt] coordinates {(25,25)(50,34)(75,40)(100,43)(125,46)};
-\draw[ink,thick,dashed] plot coordinates {(25,42.5)(50,48.5)(75,54.5)(100,61)(125,65)};
-\node[right,teal] at (125,84) {Map Reader 84};
-\node[right,ink] at (125,65) {Mean 65};
-\node[right,warm] at (125,46) {Sorting 46};
-\end{tikzpicture}
-\caption{GRPO initialized from Qwen3-4B without demonstrations. Points show completed evaluations through iteration 125. The dotted line marks the mean of the selected supervised policy.}
-\label{fig:curve}
-\end{figure}
+\caption{Test Set successes by number of objects and distance to the coin. Column headings give the number of games in each bucket. GRPO and DPO start from SFT.}
+\smallskip
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
+\toprule
+&\multicolumn{3}{c}{Sorting}&\multicolumn{3}{c}{Map Reader}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Policy & 3 (34) & 4 (33) & 5 (33) & 1 (34) & 2 (33) & 3 (33)\\
+\midrule
+Base & 16 & 0 & 0 & 33 & 18 & 0\\
+SFT & 34 & 32 & 33 & 34 & 33 & 32\\
+SFT+GRPO & 34 & 31 & 33 & 34 & 33 & 32\\
+SFT+DPO & 34 & 31 & 33 & 34 & 33 & 32\\
+\bottomrule
+\end{tabular*}
+\end{table}
 
-\paragraph{More updates, lower success.}
-At iteration 50 the fresh adapter reaches 48.5\% mean success, compared with 98.0\% after supervised initialization. The fresh policy retains 164 of 400 groups and takes 571 optimizer steps. The supervised branch retains ten groups and takes 39 steps. More reward variation supplies more comparisons, but learning to complete a game from scratch still takes many trials.
+\subsection{Which games account for the difference?}
 
-\paragraph{Five-object sorting remains difficult.}
-Between iterations 25 and 125, mean success rises from 42.5\% to 65.0\%. At 125 the agent solves 84 navigation games, including 19 of 33 distance-three routes. In Sorting all commands are legal, but only 46 games succeed. The agent solves four of 33 five-object games compared with 30 for SFT. One mistaken pickup leaves too few actions for recovery. The final margin remains open.
+Every successful base-model sort has three objects. The base model also fails every distance-three route. After SFT, the policy solves all 33 five-object games, despite having no spare action. The remaining Sorting error occurs with four objects on seed 20060. After placing a single tomato, the policy chooses seven peas before six pumpkins. All three trained policies make that mistake. On seed 20331, only SFT starts with the smaller of the two milliliter quantities. This second decision accounts for the full gap between SFT and both alternatives.
+
+The navigation traces illustrate why matching scores can hide differences in behavior. On seed 20014 the supervised policy reads the map twice and exhausts its budget without collecting the coin. GRPO reaches the coin on its final action. Neither can return it. On seed 20043 SFT returns by moving north twice and then west. DPO moves north, west and north. Both finish on action nine.
+
+Neither branch recovers either SFT failure. A single additional error changes the two-task mean by 0.5 percentage points. With just one discordant outcome per paired comparison, this test provides little evidence for systematic degradation. We retain the simpler supervised policy selected on development data.
