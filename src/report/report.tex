@@ -1,0 +1,213 @@
+\documentclass{article}
+\usepackage[T1]{fontenc}
+\usepackage{iclr2025_conference,times}
+\usepackage{amsmath,amssymb,booktabs,tikz}
+\usepackage{hyperref}
+\definecolor{ink}{HTML}{15364D}
+\definecolor{teal}{HTML}{006F70}
+\definecolor{warm}{HTML}{AD501B}
+\hypersetup{colorlinks=true,citecolor=teal,linkcolor=ink,urlcolor=teal,
+  pdftitle={Learning to Sort and Navigate with Qwen3-4B},pdfauthor={Group 19}}
+\title{Learning to Sort and Navigate with Qwen3-4B\\under a Ten-Action Budget}
+\author{Group 19 \\ PRML Project 3}
+\iclrfinalcopy
+\begin{document}
+\maketitle
+\lhead{PRML Project 3 \quad / \quad Text-game agents}
+\rhead{Group 19}
+
+\begin{abstract}
+Can game feedback improve a policy that already solves almost every development instance? We train Qwen3-4B on 10,499 expert decisions in Sorting and Map Reader, two text games with a ten-action limit. Supervised fine-tuning (SFT) solves 196 of 200 development games. Group relative policy optimization (GRPO) gives no measurable improvement on this split. Its selected checkpoint reproduces every action sequence of the supervised policy. Across 300 iterations, just 52 of 2,400 rollout groups have enough reward variation to contribute training examples. Direct preference optimization (DPO) uses 16 pairs and solves 195 games. On a separate 200-game test split, the base model solves 67 games, SFT solves 198, and GRPO and DPO each solve 197. Both miss the same additional sorting problem. Starting GRPO from the base model produces substantially more training examples, yet leaves a large gap on Sorting at comparable rollout counts. These findings illustrate how the headroom for improvement and the supply of informative comparisons both depend on the initial policy.
+\end{abstract}
+
+\section{Introduction}
+
+Consider a player in a side yard who must bring a coin back from a lounge. The room description says that the lounge is to the south. The player reads a map and learns that the lounge connects to the yard and the vault. Which way should the player go? The map gives the adjacency relation, while the previous observation gives the compass direction. A policy that sees only the latest reply has lost a fact it already had.
+
+Sorting presents a different constraint. A player comparing 37\,mg of wood, 25\,g of brick and 34\,kg of wood must take the item with the largest printed numeral first. The game accepts several commands at that point. Only a subset can lead to an ordered box within the remaining budget. These examples come from our training split and illustrate why command validity alone is a poor measure of progress.
+
+We ask whether feedback from complete games improves an already accurate imitation policy. We compare two methods that start from the same supervised weights and examine how often each produces a useful training example. We also train directly from the base model to see what the agent can learn without demonstrations. Finally, we measure how observation history and a second generation attempt affect task completion. Comparing decisions on the same games lets us distinguish a change in the policy's behavior from a change in its average score.
+
+\section{Related work}
+
+TextWorldExpress supports repeated interaction with procedurally generated text games \citep{twx}. ReAct interleaves reasoning and actions to let observations inform later decisions \citep{react}. We use Qwen3's non-thinking mode \citep{qwen} and ask for a single command, so the visible record consists of actions and their consequences. Low-rank adaptation \citep{lora} makes it possible to train several policies from a shared backbone. We adapt group relative policy optimization (GRPO) from \citet{grpo} to whole games and direct preference optimization (DPO) from \citet{dpo} to alternative replies at the same turn. The two methods differ in which decisions receive credit for a successful episode.
+
+\newpage
+\section{From games to supervised decisions}
+\label{sec:data}
+
+\subsection{Instance construction and split isolation}
+
+We use TextWorldExpress 1.1.0 and fix the environment archive by checksum. The training pool contains all 1,000 Sorting seeds from 0 through 999. For Map Reader we evaluate 27 combinations of environment parameters per seed, group the resulting instances by the distance to the coin, and select 1,000 per distance. An instance is identified by its game, fold, seed and parameters. Two rooms generated with the same numeric seed under different parameters need not have the same layout.
+
+Development and held-out seeds occupy disjoint ranges beginning at 10,000 and 20,000. Each split contains 100 instances per task, allocated 34, 33 and 33 across increasing difficulty. We reserve development games for checkpoint selection. The held-out games supply neither demonstrations nor policy rollouts. A separate local set of 120 cases is available for checking the evaluation interface and remains distinct from the main test split.
+
+\begin{table}[ht]
+\centering
+\caption{Training data by task. Each demonstration expands into one example per action. Splitting whole trajectories keeps adjacent turns together.}
+\label{tab:data}
+\smallskip
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+Task & Pool & Demonstrations & All turns & Train turns & Validation turns\\
+\midrule
+Sorting & 1,000 & 600 & 4,800 & 4,520 & 280\\
+Map Reader & 3,000 & 900 & 6,300 & 5,979 & 321\\
+\midrule
+Total & 4,000 & 1,500 & 11,100 & 10,499 & 601\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\subsection{Building and checking demonstrations}
+
+\paragraph{Sorting.}
+The offline expert extracts quantities from the available pickup commands, converts compatible units to a common scale, and tries objects in ascending order. It alternates taking an object and placing it in the box. For equal quantities it can try alternative orders. We retain 200 demonstrations at each size $n\in\{3,4,5\}$. A successful reference sequence uses $2n$ actions, leaving four, two or zero spare actions. An unnecessary inventory check on a five-object instance therefore precludes completion even if every subsequent comparison is correct.
+
+\paragraph{Map Reader.}
+The expert reads the map, builds a graph of rooms, and uses breadth-first search for routes to the coin and back. It translates each edge into a command using the exits visible in the current room. At distance $d\in\{1,2,3\}$ we retain 300 demonstrations of length $2d+3$. The three additional actions read the map, take the coin and place it in the box. At distance three, one spare action remains. Taking a wrong exit and immediately returning already costs two.
+
+\paragraph{Replay and supervision.}
+We replay all 1,500 demonstrations from fresh resets. At each turn we check the observation, inventory, available commands and expert action. We require a successful terminal state, unit score and the expected length. The generator verifies the files against a committed SHA256 manifest. We sort all trajectory identifiers and reserve every twentieth trajectory, starting with the first, for a total of 75. The 601 validation turns in Table~\ref{tab:data} are separate from the 200 development games. Only the latter determine which policy to retain.
+
+\subsection{What the policy sees}
+
+The offline experts provide targets only during data construction. At inference the model receives the task, current observation, inventory when available, legal commands and recent history. For a map reply, the renderer prepends the most recent public room description. It processes observations in time order, so revisiting a room cannot alter the description paired with an earlier map. It supplies no route or preferred exit. We verified that the room and map both appear after tokenization in all 855 training and 45 validation examples immediately following the initial map read.
+
+\newpage
+\section{Learning from demonstrations and game outcomes}
+\label{sec:training}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,every node/.style={font=\small},
+box/.style={draw=ink!75,fill=ink!4,rounded corners=2pt,align=center,minimum height=0.91cm,inner sep=3pt},
+arr/.style={->,>=stealth,thick,ink}]
+\node[box,minimum width=2.48cm] (b) at (0,0) {\textbf{Qwen3-4B}\\Base policy};
+\node[box,minimum width=3cm] (s) at (3.7,0) {\textbf{Supervised policy}\\Best of two epochs};
+\node[box,draw=teal,fill=teal!6,minimum width=3.35cm] (g) at (8,0.60) {\textbf{GRPO}\\Group returns};
+\node[box,draw=warm,fill=warm!6,minimum width=3.35cm] (d) at (8,-0.60) {\textbf{DPO}\\Paired replies};
+\draw[arr] (b)--(s);
+\draw[arr] (s.east)--++(.55,0)|-(g.west);
+\draw[arr] (s.east)--++(.55,0)|-(d.west);
+\node[align=center] (e) at (11.55,0) {\textbf{Shared}\\\textbf{evaluation}\\Four policies};
+\draw[arr] (g.east)--++(.45,0)|-(e.west);
+\draw[arr] (d.east)--++(.45,0)|-(e.west);
+\end{tikzpicture}
+\caption{The selected supervised adapter initializes two independent branches. We keep the base and supervised policies as controls and evaluate all four with the same interaction rules.}
+\label{fig:branches}
+\end{figure}
+
+\subsection{Supervised fine-tuning}
+
+We render each expert decision with the Qwen3 chat template and disable thinking. The input retains up to six history entries, each with at most 120 observation tokens. If the prompt exceeds 1,536 tokens, we drop older entries first and then shorten the current observation. The target contains the expert command inside \texttt{<action>} tags followed by an end token. We cap the target at 48 tokens, mask padding and prompt positions, and minimize mean negative log likelihood over the remaining target tokens. Restricting the output logits to the positions needed for this loss keeps memory use manageable on one GPU.
+
+We train rank-32 LoRA adapters with scale parameter $\alpha=64$ and dropout 0.05 on the query, key, value, output, gate, up and down projections. This exposes 66.06 million trainable parameters. We use bfloat16 backbone weights, gradient checkpointing, AdamW with weight decay 0.01, a peak learning rate of $10^{-4}$ and a gradient norm limit of 1. With seed 1234, each epoch shuffles 10,499 turns into 2,625 microbatches of up to four. We accumulate four microbatches per optimizer step and flush the remainder at the epoch boundary. This gives 657 steps per epoch and 1,314 across two epochs, with 65 warmup steps followed by cosine decay.
+
+\subsection{Online learning with group returns}
+
+The GRPO branch samples eight training instances per iteration and eight trajectories per instance at temperature 1. For each trajectory we compute
+\begin{equation}
+ R = S + 0.5\max(q,0) - 0.5F - 0.05I - 0.01T - 0.05U .
+ \label{eq:reward}
+\end{equation}
+Here $S$ and $F$ are the game's explicit success and failure flags, $q$ is the final environment score, $I$ counts invalid actions, $T$ counts recorded turns and $U$ counts replies that remain unmatched after repair. Reaching the action limit need not set $F$. A reply may contribute to both $I$ and $U$ because the parser and the environment check different conditions.
+
+For a group with return mean $\mu$ and population standard deviation $\sigma$, all action tokens of trajectory $i$ receive advantage $A_i=(R_i-\mu)/(\sigma+10^{-4})$. We skip groups with $\sigma<10^{-6}$. For each token, let $r$ be the current policy probability divided by the rollout probability and let $\delta$ be the log probability under the base model with adapters disabled minus the current log probability. The loss averages
+\begin{equation}
+ -\min\!\left(rA_i,\operatorname{clip}(r,0.8,1.2)A_i\right)
+       + 0.001\left(e^{\delta}-\delta-1\right)
+\end{equation}
+over unmasked action tokens. AdamW uses a target learning rate of $10^{-5}$. The scheduler assumes 28 optimizer steps per iteration and allocates the first 5\% of the resulting 8,400 steps to warmup. Each step accumulates four microbatches of four turns, with a final partial step per active iteration. Iterations 1--80 draw from sizes three and four and distances one and two. Iterations 81--200 use the full pool. Each remaining iteration through 300 draws four instances from the two hardest buckets and four from the rest. An iteration can yield several optimizer steps or none, depending on the retained turns.
+
+\newpage
+\subsection{Preference learning from identical prompts}
+
+The DPO branch samples 50 instances from each of the six training buckets and generates eight trajectories per instance with the selected SFT policy. This gives 2,400 sampled games. The number of usable pairs depends on how often the trajectories reach an identical prompt and then produce different replies. Two agents in the same room with different inventories may face different decisions. We therefore require exact equality of the prompt token sequences, including the visible history.
+
+Within a trajectory we keep the first occurrence of each prompt. Across trajectories for the same instance, we rank replies by episode success and then by the return in Equation~\ref{eq:reward}. The best reply $y^+$ is paired with the lowest-ranked distinct completion $y^-$ only if the ranking is strict. A reply that happens to precede a later error may receive an unfavorable label even when the immediate action was sound. Restricting the comparison to identical prompts removes one source of ambiguity but leaves this credit assignment problem open.
+
+For prompt $x$, define $h_\theta(y,x)=\log\pi_\theta(y\mid x)-\log\pi_{\mathrm{SFT}}(y\mid x)$, summing only over completion tokens. We minimize
+\begin{equation}
+ \mathcal{L}_{\mathrm{DPO}}=-\mathbb{E}\log\operatorname{sigmoid}
+ \left(0.1\left[h_\theta(y^+,x)-h_\theta(y^-,x)\right]\right).
+\end{equation}
+Collection stores the reference log probabilities. Before training, we check the adapter digest and require training-fold records. We use one epoch, one pair per step, a learning rate of $5\times10^{-6}$ and seed 4321. DPO uses a fixed set of preferences, whereas GRPO samples new trajectories as its policy changes. Their rollout budgets differ, so a comparison measures the complete procedures at their specified budgets.
+
+\section{Experimental protocol}
+\label{sec:protocol}
+
+\subsection{Action selection and execution}
+
+We run a single frozen model on an RTX 4090 D with 24\,GB of memory. Each episode starts with an empty history. Greedy decoding produces one reply. The parser takes the last tagged action, falling back to the first nonempty line when tags are absent. It normalizes case, spacing, surrounding quotes and a trailing period before comparing the candidate with the valid commands. The model can therefore provide an executable answer even if it omits the tags.
+
+If no command matches, the interface asks the model once more for a legal action. Only the resulting candidate reaches the local game. A retry costs an additional generation and consumes no extra environment action. The episode ends at success, explicit failure or ten actions. The local evaluator submits an unmatched final candidate and records the game's response. It counts an action as invalid when the environment reports an unknown action.
+
+The course entry point exposes \texttt{Agent.reset} and \texttt{Agent.act} in \texttt{run.py}. It loads a single merged model and receives observations and legal commands from the caller. This interface lacks a separate inventory argument, so the prompt marks inventory as unknown. If both attempts fail, the agent returns \texttt{None}. We distinguish this interface from the local evaluator when interpreting invalid actions. The policy has no access to reference moves, extra simulations or external services.
+
+\subsection{Selection and scoring}
+
+We evaluate SFT after each epoch. Every 25th GRPO iteration triggers evaluation if it retains training samples. We select the highest mean task success among evaluated checkpoints. DPO has one end-of-epoch evaluation. For task $g$, let $p_g$ be the fraction of games completed within budget. The overall score is $(p_{\rm Sorting}+p_{\rm Map})/2$. We also report the mean number of actions among successful games and divide total invalid actions by total executed actions. The former conditions on success, while the latter includes failed episodes.
+
+\newpage
+\section{Development results}
+
+\input{main_results.tex}
+
+\newpage
+\section{Additional ablations on archived checkpoints}
+\label{sec:archived}
+
+We use earlier development runs to examine two features of the interaction interface and one component of the reward. The policies in this section have different training histories from the models in Table~\ref{tab:dev}. All comparisons below stay within the archived experiments.
+
+\subsection{When does a second attempt change the outcome?}
+
+We evaluate two policies with and without repair on the same 200 games, giving 800 episodes. Neither requests a retry in Sorting. Both solve 98 of 100 Sorting games under either setting.
+
+\begin{table}[ht]
+\centering
+\caption{Archived paired Map Reader evaluation. Retries count extra generations across all 100 games. A game may trigger several retries.}
+\label{tab:retry}
+\smallskip
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrr@{}}
+\toprule
+Policy & Retry rule & Solved & Invalid actions & Retries & Steps on success\\
+\midrule
+SFT & One allowed & 86 & 0.52\% & 9 & 7.23\\
+SFT & Disabled & 86 & 1.44\% & 0 & 7.24\\
+\midrule
+GRPO & One allowed & 92 & 0.13\% & 129 & 7.28\\
+GRPO & Disabled & 73 & 26.05\% & 0 & 7.08\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+SFT solves the same 86 navigation cases either way. GRPO solves 73 in both conditions and 19 only with repair. Eight fail in both. With repair, the model averages 1.29 extra generations per game and ends with an invalid action rate of 0.13\%. Disabling repair excludes 19 games from the successful subset, so the lower mean of 7.08 steps does not establish faster navigation.
+
+\subsection{Which routes benefit from retaining the room description?}
+
+A separate archived probe keeps the GRPO checkpoint fixed and pairs map text with the last visible room description. The comparison uses saved predictions for the original input and a new pass over the same 100 Map Reader cases for the contextual input. At distances one and two both formats solve all 34 and 33 games, respectively. At distance three the count rises from 25 to 32 out of 33. Eight games switch to success and one switches to failure, giving 99 successes overall compared with 92 previously.
+
+This concentration at distance three is consistent with the cost of a wrong turn. The ceiling at shorter distances, however, leaves no room to detect gains there. The probe uses an existing baseline file, so it is weaker evidence than a simultaneous paired rerun. It also covers only navigation. We do not combine it with a Sorting score from a separate experiment.
+
+\subsection{Can the agent learn without a progress bonus?}
+
+The archived reward variant sets the coefficient of $\max(q,0)$ in Equation~\ref{eq:reward} to zero. The remaining terms, supervised initialization, group size of eight, curriculum and learning rate are fixed. With seed 1234, the best evaluated checkpoint at iteration 125 solves 99 Sorting and 92 Map Reader games, for a mean of 95.5\%. At iteration 300 the counts are 98 and 88, for a mean of 93.0\%. Map Reader retries increase from 17 to 97 even as the final invalid rate falls from 0.27\% to zero.
+
+The remaining reward terms thus support successful play in this run. The comparison between iterations measures checkpoint variation within one reward setting. Estimating the marginal contribution of the bonus would require a matched full-reward run with the same initialization and selection rule.
+
+\newpage
+\section{Conclusion and reflection}
+
+Supervised fine-tuning is a strong baseline for these games. On the development split, it leaves just four failures, all in the hardest buckets. The selected GRPO model repeats all four mistakes, and DPO adds one error. On the project test split, SFT raises success from 33.5\% to 99.0\%. GRPO and DPO each score 98.5\%. Neither recovers a game that SFT misses on either split. The one-game test difference offers little evidence for a systematic decline. The clearest result is that neither method improves on SFT in this run.
+
+Our training logs suggest a practical constraint on learning from outcomes. After SFT, almost all groups receive effectively constant rewards. A group may contain eight equally good solutions or eight equally poor ones. The skip count alone cannot tell us which occurred. Skipping these groups also reduces the number of optimizer steps and checkpoint evaluations. The observed tie therefore applies to this training schedule and selection procedure. It does not establish that further optimization could never improve the policy.
+
+Without demonstrations, GRPO improves on both tasks during training. At every evaluation so far, the agent solves more navigation games than sorting games. It also receives many more optimizer updates per rollout than the supervised branch. A useful follow-up would hold the number of optimizer steps fixed and evaluate on a schedule independent of group filtering. Recording the outcomes of discarded groups would also reveal where new demonstrations or more diverse samples are most useful.
+
+\paragraph{Reproducibility.}
+We use repository revision \texttt{5e105ce}. The scripts in \texttt{src/scripts/} check the shared model and Java runtime, regenerate the data and train each policy. We match development records by instance identifier. The four-model benchmark records the prompt, generated replies, actions and environment feedback so that a disagreement can be traced to its first turn.
+
+\bibliography{references}
+\bibliographystyle{iclr2025_conference}
+\end{document}

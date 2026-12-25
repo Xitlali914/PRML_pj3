@@ -1,0 +1,115 @@
+% Current run: SFT 22991, GRPO 22998, DPO 22999. All rows use the same 200 dev IDs.
+\begin{table}[ht]
+\centering
+\caption{Development performance. Each task has 100 games. Steps are averaged over successes. All five checkpoints have zero invalid actions. Only SFT epoch 1 required a retry, once in Map Reader.}
+\label{tab:dev}
+\smallskip
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrrr@{}}
+\toprule
+&&\multicolumn{2}{c}{Sorting}&\multicolumn{2}{c}{Map Reader}&Overall\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(l){7-7}
+Policy & Checkpoint & Solved & Steps & Solved & Steps & Mean (\%)\\
+\midrule
+SFT & Epoch 1 & 96 & 7.92 & 98 & 6.94 & 97.0\\
+SFT & Epoch 2 (selected) & 97 & 7.92 & 99 & 6.96 & \textbf{98.0}\\
+GRPO & Iteration 50 (selected) & 97 & 7.92 & 99 & 6.96 & \textbf{98.0}\\
+GRPO & Iteration 225 & 96 & 7.90 & 99 & 6.96 & 97.5\\
+DPO & Epoch 1 & 96 & 7.92 & 99 & 6.96 & 97.5\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\subsection{SFT leaves four games unsolved}
+
+The second supervised epoch raises success from 194 to 196 games. It recovers three Sorting games and one Map Reader game while losing two previously solved Sorting games. The selected policy solves every game in the four easier buckets, 30 of 33 five-object sorts and 32 of 33 distance-three routes.
+
+The remaining errors all involve legal actions. In two Sorting games the policy repeats its first pickup on action nine. In a third it places 26\,cm of steel after 9\,mm of nylon while 29\,mm of concrete remains. In the failed navigation game it takes the coin on action ten, leaving no opportunity to bring it back. A parser that checks only legality cannot detect these mistakes.
+
+\subsection{GRPO matches the supervised policy on every development trajectory}
+
+The selected GRPO checkpoint reproduces all 200 SFT action sequences, including all four failures. At iteration 225, one sequence changes. The agent places 35\,mg of nylon before 13\,mg of steel and loses a previously solved game. Neither evaluated checkpoint improves on SFT.
+
+\begin{table}[ht]
+\centering
+\caption{GRPO training after SFT. A group contributes turns when its returns vary. An active iteration contains at least one such group. Steps count optimizer updates, including partial batches.}
+\label{tab:signal}
+\smallskip
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrr@{}}
+\toprule
+Iterations & Sampling pool & Groups retained & Active iterations & Turns & Steps\\
+\midrule
+1--80 & Easier tasks & 16/640 & 14/80 & 903 & 62\\
+81--200 & All tasks & 26/960 & 25/120 & 1,694 & 115\\
+201--300 & Half hard & 10/800 & 9/100 & 752 & 50\\
+\midrule
+1--300 & Total & 52/2,400 & 48/300 & 3,349 & 227\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+Only 2.17\% of groups contribute training turns. The rate falls to 1.25\% in the last phase despite the higher share of difficult prompts. The trainer skips the evaluation block whenever an iteration has no retained group. This happens at ten of twelve scheduled checks, including iteration 300. Selection therefore compares iterations 50 and 225 only. With 227 optimizer steps, the run also ends inside its 420-step warmup. These observations limit what this experiment can establish about GRPO.
+
+\subsection{DPO changes one decision sequence}
+
+From 2,400 sampled games, the exact-prompt rule yields 16 pairs, 13 in Map Reader and three in Sorting. Success distinguishes 11 pairs and reward breaks the other five ties. One epoch gives 16 optimizer steps. DPO matches SFT on 199 action sequences. On the remaining four-object sort it first takes 33\,mg of plastic in place of 12\,mg of acrylic. This single error accounts for the 0.5 percentage point gap.
+
+\newpage
+\section{Held-out evaluation}
+
+We test each selected policy and the base model on the same 200 held-out project games. The local simulator supplies inventory, which the course interface omits. All four models run sequentially on one GPU with greedy decoding, observation history and one permitted retry per turn.
+
+\begin{table}[ht]
+\centering
+\caption{Project test results on 100 games per task. Success, invalid actions and mean success are percentages. Steps are averaged over successes. Only the base model uses retries.}
+\label{tab:main}
+\smallskip
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrr@{}}
+\toprule
+&\multicolumn{3}{c}{Sorting}&\multicolumn{3}{c}{Map Reader}&Overall\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(l){8-8}
+Policy & Success & Steps & Invalid & Success & Steps & Invalid & Mean\\
+\midrule
+Base & 16 & 8.31 & 0.00 & 51 & 6.45 & 1.34 & 33.5\\
+SFT  & 99 & 7.98 & 0.00 & 99 & 6.96 & 0.00 & \textbf{99.0}\\
+GRPO & 98 & 7.98 & 0.00 & 99 & 6.96 & 0.00 & 98.5\\
+DPO  & 98 & 7.98 & 0.00 & 99 & 6.96 & 0.00 & 98.5\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+SFT solves 131 more games than the base model. GRPO and DPO each match 198 of the 200 SFT action sequences. Both lose the same four-object sort by putting 25\,mL of metal in the box before 14\,mL of aluminum. Each also changes one route without changing its outcome. GRPO still fails to return the coin in time, while DPO takes another successful path home.
+
+\section{Training GRPO without demonstrations}
+\label{sec:ablations}
+
+We start GRPO with a fresh LoRA adapter on Qwen3-4B, keeping the reward, curriculum, KL penalty, sampling budget and seed fixed. By iteration 50 each run has sampled 3,200 games. Shuffling different numbers of retained turns can change later prompt draws.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=0.09400cm,y=0.036cm,font=\footnotesize]
+\foreach \y in {20,40,60,80,100} {
+  \draw[black!16] (25,\y)--(125,\y);
+  \node[left] at (25,\y) {\y};
+}
+\foreach \x in {25,50,75,100,125}
+  \node[below] at (\x,17) {\x};
+\node[rotate=90] at (14.04286,60) {Dev success (\%)};
+\node at (75,-5) {GRPO iteration};
+\draw[ink!65,densely dotted,thick] (25,98)--(125,98);
+\node[right,ink] at (125,98) {SFT baseline 98};
+\draw[teal,very thick] plot[mark=*,mark size=1.9pt] coordinates {(25,60)(50,63)(75,69)(100,79)(125,84)};
+\draw[warm,very thick] plot[mark=*,mark size=1.9pt] coordinates {(25,25)(50,34)(75,40)(100,43)(125,46)};
+\draw[ink,thick,dashed] plot coordinates {(25,42.5)(50,48.5)(75,54.5)(100,61)(125,65)};
+\node[right,teal] at (125,84) {Map Reader 84};
+\node[right,ink] at (125,65) {Mean 65};
+\node[right,warm] at (125,46) {Sorting 46};
+\end{tikzpicture}
+\caption{GRPO initialized from Qwen3-4B without demonstrations. Points show completed evaluations through iteration 125. The dotted line marks the mean of the selected supervised policy.}
+\label{fig:curve}
+\end{figure}
+
+\paragraph{More updates, lower success.}
+At iteration 50 the fresh adapter reaches 48.5\% mean success, compared with 98.0\% after supervised initialization. The fresh policy retains 164 of 400 groups and takes 571 optimizer steps. The supervised branch retains ten groups and takes 39 steps. More reward variation supplies more comparisons, but learning to complete a game from scratch still takes many trials.
+
+\paragraph{Five-object sorting remains difficult.}
+Between iterations 25 and 125, mean success rises from 42.5\% to 65.0\%. At 125 the agent solves 84 navigation games, including 19 of 33 distance-three routes. In Sorting all commands are legal, but only 46 games succeed. The agent solves four of 33 five-object games compared with 30 for SFT. One mistaken pickup leaves too few actions for recovery. The final margin remains open.
